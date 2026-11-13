@@ -23,9 +23,11 @@
                 <ul class="nav-links">
                     <li><a href="index.html">Início</a></li>
                     <li><a href="agendar.html">Agendar</a></li>
+                    <li><a href="#consultarAgendamento">Consultar</a></li>
                 </ul>
             </nav>
         </div>
+
     </header>
 
     <!-- FORMULÁRIO DE AGENDAMENTO -->
@@ -107,6 +109,17 @@
 
             </form>
         </div>
+
+        <section class="consulta-container" id="consultarAgendamento" aria-labelledby="consultaTitulo">
+            <h2 id="consultaTitulo">Consultar agendamento</h2>
+            <p>Informe o mesmo WhatsApp usado na reserva para conferir seus horários futuros.</p>
+            <form id="formConsultaAgendamento" class="consulta-form">
+                <label for="telefoneConsulta">WhatsApp</label>
+                <input type="tel" id="telefoneConsulta" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(11) 98765-4321" required>
+                <button class="btn btn-secondary" type="submit">Consultar</button>
+            </form>
+            <div id="resultadoConsulta" class="consulta-resultados" aria-live="polite"></div>
+        </section>
     </main>
 
     <!-- FOOTER -->

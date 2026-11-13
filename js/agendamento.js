@@ -143,6 +143,67 @@ function configurarEventos() {
     
     // Quando o formulário for submetido
     form.addEventListener('submit', enviarAgendamento);
+
+    const formConsulta = document.getElementById('formConsultaAgendamento');
+    if (formConsulta) formConsulta.addEventListener('submit', consultarAgendamentos);
+}
+
+function normalizarTelefone(valor) {
+    return String(valor || '').replace(/\D/g, '');
+}
+
+async function consultarAgendamentos(evento) {
+    evento.preventDefault();
+    const resultado = document.getElementById('resultadoConsulta');
+    const telefone = normalizarTelefone(document.getElementById('telefoneConsulta').value);
+    if (telefone.length < 10) {
+        resultado.textContent = 'Informe um número de WhatsApp válido com DDD.';
+        resultado.className = 'consulta-resultados mensagem erro';
+        return;
+    }
+
+    resultado.textContent = 'Consultando...';
+    resultado.className = 'consulta-resultados';
+    try {
+        // Busca os próximos 30 dias, janela permitida no formulário; compara telefone sem máscara
+        // para localizar tanto registros novos quanto dados antigos em formatos diferentes.
+        const inicio = formatarDataParaInput(new Date());
+        const limite = new Date();
+        limite.setDate(limite.getDate() + 30);
+        const q = query(
+            collection(db, 'agendamentos'),
+            where('data', '>=', inicio),
+            where('data', '<=', formatarDataParaInput(limite))
+        );
+        const snapshot = await getDocs(q);
+        const agendamentos = snapshot.docs.map(item => item.data())
+            .filter(item => normalizarTelefone(item.cliente_whatsapp) === telefone)
+            .filter(item => item.status !== 'cancelado' && item.status !== 'remarcado')
+            .sort((a, b) => `${a.data || ''} ${a.horario || ''}`.localeCompare(`${b.data || ''} ${b.horario || ''}`));
+
+        resultado.innerHTML = '';
+        if (!agendamentos.length) {
+            resultado.textContent = 'Não encontramos agendamentos futuros com esse WhatsApp.';
+            resultado.className = 'consulta-resultados mensagem';
+            return;
+        }
+
+        agendamentos.forEach(item => {
+            const card = document.createElement('article');
+            card.className = 'consulta-item';
+            const data = document.createElement('strong');
+            data.textContent = `${formatarDataBR(item.data)} às ${item.horario || ''}`;
+            const servico = document.createElement('span');
+            servico.textContent = item.servico || 'Serviço';
+            card.append(data, servico);
+            resultado.appendChild(card);
+        });
+        resultado.className = 'consulta-resultados';
+    } catch (erro) {
+        console.error('Erro ao consultar agendamentos:', erro);
+        resultado.textContent = 'Não foi possível consultar agora. Tente novamente mais tarde.';
+        resultado.className = 'consulta-resultados mensagem erro';
+    }
 }
 
 // ==================== HORÁRIOS ====================
@@ -369,12 +430,12 @@ function exibirMensagem(texto, tipo) {
     divMensagem.style.display = 'block';
     
     // Rola para a mensagem
-    divMensagem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    divMensagem.scrollIntoView({ behavior: 'smooth', block: 'start' });
     
-    // Remove mensagem após 5 segundos
+    // Mantém a confirmação visível para que o cliente consiga ler o resultado.
     setTimeout(() => {
-        divMensagem.style.display = 'none';
-    }, 5000);
+        if (tipo !== 'sucesso') divMensagem.style.display = 'none';
+    }, 7000);
 }
 
 /**

@@ -34,7 +34,10 @@ body {
   color: var(--text);
   line-height: 1.6;
   min-height: 100vh;
+  overflow-x: hidden;
 }
+
+img, input, select, button { max-width: 100%; }
 
 a {
   color: inherit;
@@ -266,6 +269,23 @@ a {
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: var(--shadow);
 }
+
+.consulta-container {
+  margin-top: 28px;
+  padding: 20px;
+  background: var(--bg-elev);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 18px;
+  box-shadow: var(--shadow-soft);
+}
+.consulta-container h2 { font-family: var(--font-display); font-size: 1.6rem; }
+.consulta-container > p { color: var(--text-dim); margin-bottom: 14px; }
+.consulta-form { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.consulta-form label { color: var(--text-dim); font-size: .9rem; }
+.consulta-form input { width: 100%; min-width: 0; padding: .9rem 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: var(--text); font-size: 1rem; }
+.consulta-resultados { display: grid; gap: 10px; margin-top: 14px; }
+.consulta-item { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.consulta-item strong { color: var(--accent); }
 
 .form-group {
   margin-bottom: 16px;
@@ -706,6 +726,7 @@ a {
 /* ==================== RESPONSIVE ==================== */
 
 @media (min-width: 768px) {
+  .consulta-form { grid-template-columns: auto minmax(220px, 1fr) auto; align-items: center; }
   .hero-card {
     padding: 48px;
   }
@@ -737,6 +758,23 @@ a {
   .dashboard-summary {
     grid-template-columns: repeat(3, 1fr);
   }
+}
+
+@media (max-width: 600px) {
+  .container, .header-content { width: auto; max-width: 100%; margin-inline: 16px; }
+  .header-content { gap: 10px; padding: 12px 0; }
+  .brand { gap: 8px; min-width: 0; }
+  .brand img { width: 36px; height: 36px; flex: 0 0 auto; }
+  .brand-name { font-size: 1.2rem; }
+  .brand-tag { font-size: .65rem; letter-spacing: 0; }
+  .nav-links { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .nav-links a { display: inline-block; padding: 7px 9px; font-size: .7rem; letter-spacing: .4px; }
+  .section-title { font-size: 1.8rem; margin-top: 24px; }
+  .form-container, .consulta-container { padding: 16px; }
+  .horarios-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .horario-btn { min-width: 0; padding: .7rem .2rem; }
+  #btnSubmit { width: 100%; }
+  .footer { padding-inline: 16px; }
 }
 
 @media (min-width: 1024px) {
