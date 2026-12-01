@@ -44,3 +44,16 @@ Abra admin.html e faça login com:
 
 - O painel admin agora é protegido por login simples no frontend.
 - Os agendamentos são gravados no Firebase Firestore.
+
+## Pagamento de sinal via Mercado Pago
+
+O formulário inicia uma reserva temporária e encaminha o cliente ao Checkout Pro para pagar 50% do preço atual do serviço. O agendamento só fica ativo depois que o backend consulta o pagamento no Mercado Pago e recebe status aprovado. Reservas sem pagamento expiram após 20 minutos. O cliente precisa aceitar no formulário a regra de não estorno em caso de não comparecimento.
+
+Para ativar em produção:
+
+1. Configure no ambiente Vercel `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL`, `FRONTEND_ORIGINS`, `PUBLIC_API_URL`, `API_BASE_PATH=/api` e credenciais Firebase Admin via identidade da plataforma ou Secret Manager. Não coloque chaves privadas em arquivos versionados.
+2. Execute `npm install` dentro de `backend` para instalar `firebase-admin` e atualize o lockfile.
+3. Publique o projeto na Vercel e configure o Mercado Pago para enviar notificações de pagamento ao endpoint `/api/pagamentos/webhook`; copie o segredo de assinatura do webhook para `MERCADOPAGO_WEBHOOK_SECRET`.
+4. O frontend usa por padrão a API do mesmo domínio (`/api`). Para outra origem, defina `window.BARBERAGENDA_API_URL` antes de carregar `js/agendamento.js`.
+
+Sem essas configurações, o backend responde que o pagamento não está disponível e nenhum agendamento é marcado como confirmado. O `.gitignore` exclui arquivos `.env`, chaves privadas e arquivos de conta de serviço; exemplos sem segredos podem permanecer versionados. O fluxo legado `POST /agendamentos` permanece disponível sem alterações.

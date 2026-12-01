@@ -37,6 +37,7 @@
 
         <!-- Mensagem de feedback (oculta por padrão) -->
         <div id="mensagem" style="display: none;"></div>
+        <div id="statusPagamento" class="mensagem" role="status" aria-live="polite" hidden></div>
 
         <div class="form-container">
             <form id="formAgendamento">
@@ -102,9 +103,16 @@
                     </label>
                 </div>
 
+                <div class="form-group">
+                    <label class="aviso-pagamento">
+                        <input type="checkbox" id="aceitePagamento" required>
+                        <span>Para reservar, será cobrado antecipadamente 50% do valor do serviço. Em caso de não comparecimento, o valor pago não será estornado. Li e concordo com esta condição.</span>
+                    </label>
+                </div>
+
                 <!-- Botão de envio -->
                 <button type="submit" class="btn btn-primary" id="btnSubmit">
-                    Confirmar Agendamento
+                    Reservar e pagar 50%
                 </button>
 
             </form>

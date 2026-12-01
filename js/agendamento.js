@@ -4,15 +4,15 @@
 import { db } from './firebase.js';
 import {
     collection,
-    addDoc,
     getDocs,
     query,
     where,
     doc,
     getDoc,
-    setDoc,
-    serverTimestamp
+    setDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const API_PAGAMENTOS_URL = window.BARBERAGENDA_API_URL || `${window.location.origin}/api`;
 
 const DEFAULT_CONFIG = {
     horario_inicio: '09:00',
@@ -40,7 +40,45 @@ document.addEventListener('DOMContentLoaded', () => {
     aplicarMascaraWhatsApp();
     configurarEventos();
     carregarConfiguracao();
+    tratarRetornoPagamento();
 });
+
+async function tratarRetornoPagamento() {
+    const parametros = new URLSearchParams(window.location.search);
+    if (parametros.get('pagamento') !== 'retorno') return;
+    const reservaId = parametros.get('reserva');
+    const statusPagamento = document.getElementById('statusPagamento');
+    if (!reservaId) {
+        exibirMensagem('Retorno do checkout recebido. Consulte o agendamento pelo WhatsApp para confirmar o status.', 'sucesso');
+        return;
+    }
+    statusPagamento.hidden = false;
+    statusPagamento.textContent = 'Estamos confirmando o pagamento com o Mercado Pago...';
+    try {
+        for (let tentativa = 0; tentativa < 6; tentativa += 1) {
+            const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/status/${encodeURIComponent(reservaId)}`);
+            const dados = await resposta.json();
+            if (dados.status === 'ativo') {
+                statusPagamento.textContent = 'Pagamento aprovado. Agendamento confirmado!';
+                break;
+            }
+            if (['pagamento_nao_aprovado', 'pagamento_expirado', 'pagamento_aprovado_sem_horario'].includes(dados.status)) {
+                statusPagamento.textContent = dados.status === 'pagamento_aprovado_sem_horario'
+                    ? 'O pagamento foi aprovado, mas o horário ficou indisponível. Entre em contato com a barbearia para resolver.'
+                    : 'O pagamento não foi confirmado. Consulte outro horário e tente novamente.';
+                break;
+            }
+            statusPagamento.textContent = 'Pagamento ainda pendente. Aguarde a confirmação ou consulte novamente em instantes.';
+            await new Promise(resolve => setTimeout(resolve, 2500));
+        }
+    } catch (_) {
+        statusPagamento.textContent = 'Não foi possível consultar agora. Confirme o status com a barbearia antes de pagar novamente.';
+    }
+    parametros.delete('pagamento');
+    parametros.delete('reserva');
+    const novaUrl = `${window.location.pathname}${parametros.toString() ? `?${parametros}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', novaUrl);
+}
 
 // ==================== CONFIGURAÇÃO DA DATA ====================
 
@@ -230,26 +268,8 @@ async function carregarHorarios() {
         return;
     }
     
-    try {
-        // Busca horários ocupados no Firestore
-        const q = query(collection(db, 'agendamentos'), where('data', '==', data));
-        const snapshot = await getDocs(q);
-        const ocupados = [];
-        snapshot.forEach(doc => {
-            const ag = doc.data();
-            if (ag && ag.horario && ag.status !== 'cancelado') {
-                ocupados.push(ag.horario);
-            }
-        });
-        horariosOcupados = ocupados;
-        renderizarHorarios();
-        
-    } catch (erro) {
-        console.error('Erro ao carregar horários:', erro);
-        horariosOcupados = [];
-        renderizarHorarios();
-        exibirMensagem('Erro ao consultar horários. Exibindo todos os horários.', 'erro');
-    }
+    horariosOcupados = [];
+    renderizarHorarios();
 }
 
 /**
@@ -327,61 +347,34 @@ async function enviarAgendamento(e) {
         data: document.getElementById('data').value,
         horario: horarioSelecionado
     };
+
+    if (!document.getElementById('aceitePagamento').checked) {
+        exibirMensagem('Confirme que leu e concorda com a condição de pagamento e não comparecimento.', 'erro');
+        return;
+    }
     
     // Desabilita botão durante envio
     const btnSubmit = document.getElementById('btnSubmit');
     const textoOriginal = btnSubmit.textContent;
     btnSubmit.disabled = true;
-    btnSubmit.innerHTML = '<span class="loading"></span> Agendando...';
+    btnSubmit.innerHTML = '<span class="loading"></span> Preparando pagamento...';
     
     try {
-        // Verifica se já existe agendamento ATIVO ou FINALIZADO no mesmo horário/data
-        const q = query(
-            collection(db, 'agendamentos'),
-            where('data', '==', dados.data),
-            where('horario', '==', dados.horario)
-        );
-        const existe = await getDocs(q);
-        
-        // Filtra apenas agendamentos ativos ou finalizados (ignora cancelados e remarcados)
-        const horarioOcupado = !existe.empty && existe.docs.some(doc => {
-            const status = doc.data().status;
-            return status === 'ativo' || status === 'finalizado';
+        const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/checkout`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(dados)
         });
-        
-        if (horarioOcupado) {
-            exibirMensagem('Este horário já está ocupado. Por favor, escolha outro.', 'erro');
-            return;
+        const checkout = await resposta.json().catch(() => ({}));
+        if (!resposta.ok || !checkout.checkoutUrl) {
+            throw new Error(checkout.mensagem || 'Não foi possível iniciar o pagamento.');
         }
 
-        // Salva no Firestore
-        await addDoc(collection(db, 'agendamentos'), {
-            cliente_nome: dados.nome,
-            cliente_whatsapp: dados.whatsapp,
-            servico: dados.servico,
-            servico_preco: dados.servico_preco,
-            data: dados.data,
-            horario: dados.horario,
-            status: 'ativo',
-            created_at: serverTimestamp()
-        });
-
-        // Sucesso
-        exibirMensagem(
-            `✅ Agendamento confirmado! ${dados.nome}, aguardamos você no dia ${formatarDataBR(dados.data)} às ${dados.horario}.`,
-            'sucesso'
-        );
-
-        // Limpa formulário após 3 segundos
-        setTimeout(() => {
-            document.getElementById('formAgendamento').reset();
-            horarioSelecionado = null;
-            document.getElementById('horariosGrid').innerHTML = '';
-        }, 3000);
+        window.location.assign(checkout.checkoutUrl);
         
     } catch (erro) {
         console.error('Erro ao enviar agendamento:', erro);
-        exibirMensagem('Erro ao salvar no banco. Tente novamente.', 'erro');
+        exibirMensagem(erro.message || 'Não foi possível iniciar o pagamento. Tente novamente.', 'erro');
     } finally {
         // Reabilita botão
         btnSubmit.disabled = false;

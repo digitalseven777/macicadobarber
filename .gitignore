@@ -3,7 +3,21 @@ node_modules/
 
 # Env
 .env
+.env.*
+!.env.example
 backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Credentials, private keys and service account files
+*service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+*credentials*.json
+*.pem
+*.key
+secrets/
+private/
 
 # SQLite
 backend/database.sqlite
