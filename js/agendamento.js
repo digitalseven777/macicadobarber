@@ -56,7 +56,7 @@ async function tratarRetornoPagamento() {
     statusPagamento.textContent = 'Estamos confirmando o pagamento com o Mercado Pago...';
     try {
         for (let tentativa = 0; tentativa < 6; tentativa += 1) {
-            const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/status/${encodeURIComponent(reservaId)}`);
+            const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/status?reservaId=${encodeURIComponent(reservaId)}`);
             const dados = await resposta.json();
             if (dados.status === 'ativo') {
                 statusPagamento.textContent = 'Pagamento aprovado. Agendamento confirmado!';

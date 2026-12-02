@@ -1,5 +1,8 @@
 {
   "functions": {
-    "api/[...path].js": { "maxDuration": 30 }
+    "api/pagamentos/checkout.js": { "maxDuration": 30 },
+    "api/pagamentos/webhook.js": { "maxDuration": 30 },
+    "api/pagamentos/status.js": { "maxDuration": 15 },
+    "api/index.js": { "maxDuration": 10 }
   }
 }
