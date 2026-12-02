@@ -51,8 +51,8 @@ O formulário inicia uma reserva temporária e encaminha o cliente ao Checkout P
 
 Para ativar em produção:
 
-1. Configure no ambiente Vercel `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL`, `FRONTEND_ORIGINS`, `PUBLIC_API_URL`, `API_BASE_PATH=/api` e credenciais Firebase Admin via identidade da plataforma ou Secret Manager. Não coloque chaves privadas em arquivos versionados.
-2. Execute `npm install` dentro de `backend` para instalar `firebase-admin` e atualize o lockfile.
+1. Configure no ambiente Vercel `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_MODE=production`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL`, `FRONTEND_ORIGINS`, `PUBLIC_API_URL`, `API_BASE_PATH=/api` e `FIREBASE_SERVICE_ACCOUNT_JSON` com credencial Firebase Admin via Secret Manager. Não coloque chaves privadas em arquivos versionados.
+2. As dependências da função Vercel são declaradas no `package.json` da raiz; o pacote de desenvolvimento local do backend permanece em `backend/package.json`.
 3. Publique o projeto na Vercel e configure o Mercado Pago para enviar notificações de pagamento ao endpoint `/api/pagamentos/webhook`; copie o segredo de assinatura do webhook para `MERCADOPAGO_WEBHOOK_SECRET`.
 4. O frontend usa por padrão a API do mesmo domínio (`/api`). Para outra origem, defina `window.BARBERAGENDA_API_URL` antes de carregar `js/agendamento.js`.
 

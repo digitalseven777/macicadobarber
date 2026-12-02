@@ -22,6 +22,7 @@ const ADMIN_TOKEN_TTL_MINUTES = parseInt(process.env.ADMIN_TOKEN_TTL_MINUTES || 
 const adminTokens = new Map();
 
 const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || '';
+const mpMode = process.env.MERCADOPAGO_MODE || 'production';
 const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
 const publicApiUrl = (process.env.PUBLIC_API_URL || '').replace(/\/$/, '');
 const apiBasePath = process.env.API_BASE_PATH || '';
@@ -212,6 +213,7 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
     if (!mpAccessToken || !frontendUrl || !publicApiUrl || !webhookSecret || !firestore) {
       return res.status(503).json({ mensagem: 'Pagamento ainda não configurado. Tente novamente mais tarde.' });
     }
+    if (!['production', 'test'].includes(mpMode)) return res.status(503).json({ mensagem: 'Ambiente de pagamento inválido.' });
     exigirHttps(frontendUrl, 'FRONTEND_URL');
     exigirHttps(publicApiUrl, 'PUBLIC_API_URL');
     const { nome, whatsapp, servico, data, horario } = req.body || {};
@@ -239,7 +241,19 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
       const slot = await tx.get(slotRef);
       if (slot.exists && (slot.data().permanente || slot.data().expira_em?.toDate?.() > new Date())) throw new Error('HORARIO_OCUPADO');
       const existentes = await tx.get(firestore.collection('agendamentos').where('data', '==', data).where('horario', '==', horario));
-      const ocupado = existentes.docs.some(d => !['cancelado', 'remarcado', 'pagamento_nao_aprovado', 'pagamento_expirado'].includes(d.data().status));
+      let ocupado = false;
+      existentes.docs.forEach(item => {
+        const existente = item.data();
+        if (['cancelado', 'remarcado', 'pagamento_nao_aprovado', 'pagamento_expirado'].includes(existente.status)) return;
+        if (existente.status === 'aguardando_pagamento') {
+          const expiraEmExistente = existente.reserva_expira_em?.toDate?.() || existente.reserva_expira_em;
+          if (expiraEmExistente instanceof Date && expiraEmExistente <= new Date()) {
+            tx.update(item.ref, { status: 'pagamento_expirado' });
+            return;
+          }
+        }
+        ocupado = true;
+      });
       if (ocupado) throw new Error('HORARIO_OCUPADO');
       tx.set(slotRef, { reserva_id: reservaId, expira_em: expiraEm });
       tx.set(agendamentoRef, {
@@ -267,13 +281,17 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
       body: JSON.stringify(preference)
     });
     const mpData = await mpResponse.json().catch(() => ({}));
-    if (!mpResponse.ok || !mpData.init_point) {
+    const checkoutUrl = mpMode === 'test' ? mpData.sandbox_init_point : mpData.init_point;
+    if (!mpResponse.ok || !checkoutUrl) {
       console.error('Mercado Pago recusou criação da preferência:', mpResponse.status, JSON.stringify(mpData).slice(0, 1000));
       throw new Error('Falha ao criar checkout no Mercado Pago.');
     }
-    if (!/^https:\/\/(www\.)?mercadopago\.com(\.br)?\//i.test(mpData.init_point)) throw new Error('URL de checkout inesperada.');
+    const dominioCheckoutEsperado = mpMode === 'test'
+      ? /^https:\/\/sandbox\.mercadopago\.com(\.br)?\//i
+      : /^https:\/\/(www\.)?mercadopago\.com(\.br)?\//i;
+    if (!dominioCheckoutEsperado.test(checkoutUrl)) throw new Error('URL de checkout inesperada para o ambiente configurado.');
     await agendamentoRef.update({ pagamento_preferencia_id: mpData.id });
-    return res.json({ checkoutUrl: mpData.init_point });
+    return res.json({ checkoutUrl });
   } catch (erro) {
     if (slotRef && reservaId && firestore) {
       try {
@@ -314,7 +332,13 @@ app.post('/pagamentos/webhook', async (req, res) => {
       await firestore.runTransaction(async tx => {
         const atual = await tx.get(ref);
         const slot = await tx.get(slotRef);
-        if (!atual.exists || atual.data().status !== 'aguardando_pagamento' || atual.data().reserva_expira_em?.toDate?.() <= new Date()) return;
+        if (!atual.exists) return;
+        if (atual.data().status !== 'aguardando_pagamento' || atual.data().reserva_expira_em?.toDate?.() <= new Date()) {
+          if (['pagamento_expirado', 'pagamento_nao_aprovado'].includes(atual.data().status)) {
+            tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
+          }
+          return;
+        }
         if (slot.exists && slot.data().reserva_id !== reservaId && slot.data().permanente) {
           tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
           return;
