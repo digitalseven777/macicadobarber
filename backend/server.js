@@ -29,6 +29,7 @@ const apiBasePath = process.env.API_BASE_PATH || '';
 const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET || '';
 const allowedOrigins = new Set((process.env.FRONTEND_ORIGINS || frontendUrl).split(',').map(value => value.trim()).filter(Boolean));
 const firebaseServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+const firebaseAdminCredentialConfigured = Boolean(firebaseServiceAccount || process.env.GOOGLE_APPLICATION_CREDENTIALS);
 let firestore = null;
 if (firebaseServiceAccount) {
   try {
@@ -210,8 +211,17 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
   let agendamentoRef;
   let reservaId;
   try {
-    if (!mpAccessToken || !frontendUrl || !publicApiUrl || !webhookSecret || !firestore) {
-      return res.status(503).json({ mensagem: 'Pagamento ainda não configurado. Tente novamente mais tarde.' });
+    const configuracoesAusentes = [];
+    if (!mpAccessToken) configuracoesAusentes.push('MERCADOPAGO_ACCESS_TOKEN');
+    if (!webhookSecret) configuracoesAusentes.push('MERCADOPAGO_WEBHOOK_SECRET');
+    if (!frontendUrl) configuracoesAusentes.push('FRONTEND_URL');
+    if (!publicApiUrl) configuracoesAusentes.push('PUBLIC_API_URL');
+    if (!firestore || !firebaseAdminCredentialConfigured) configuracoesAusentes.push('FIREBASE_SERVICE_ACCOUNT_JSON');
+    if (configuracoesAusentes.length) {
+      return res.status(503).json({
+        mensagem: `Pagamento ainda não configurado. Verifique na Vercel: ${configuracoesAusentes.join(', ')}.`,
+        configuracoesAusentes
+      });
     }
     if (!['production', 'test'].includes(mpMode)) return res.status(503).json({ mensagem: 'Ambiente de pagamento inválido.' });
     exigirHttps(frontendUrl, 'FRONTEND_URL');
