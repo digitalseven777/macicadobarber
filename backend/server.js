@@ -247,16 +247,18 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
     reservaId = crypto.randomUUID();
     const expiraEm = new Date(Date.now() + 20 * 60 * 1000);
     await firestore.runTransaction(async tx => {
-      const slot = await tx.get(slotRef);
-      if (slot.exists && (slot.data().permanente || slot.data().expira_em?.toDate?.() > new Date())) throw new Error('HORARIO_OCUPADO');
+      // Keep the deterministic slot document in the transaction as a lock. Its
+      // existence alone is not authoritative: cancelled appointments can leave
+      // permanent slot documents behind, so occupancy is derived from bookings.
+      await tx.get(slotRef);
       const existentes = await tx.get(firestore.collection('agendamentos').where('data', '==', data).where('horario', '==', horario));
       let ocupado = false;
       existentes.docs.forEach(item => {
         const existente = item.data();
-        if (['cancelado', 'remarcado', 'pagamento_nao_aprovado', 'pagamento_expirado'].includes(existente.status)) return;
+        if (['cancelado', 'remarcado', 'pagamento_nao_aprovado', 'pagamento_expirado', 'pagamento_aprovado_sem_horario'].includes(existente.status)) return;
         if (existente.status === 'aguardando_pagamento') {
-          const expiraEmExistente = existente.reserva_expira_em?.toDate?.() || existente.reserva_expira_em;
-          if (expiraEmExistente instanceof Date && expiraEmExistente <= new Date()) {
+          const expiraEmExistente = existente.reserva_expira_em?.toDate?.() || new Date(existente.reserva_expira_em);
+          if (expiraEmExistente instanceof Date && !Number.isNaN(expiraEmExistente.getTime()) && expiraEmExistente <= new Date()) {
             tx.update(item.ref, { status: 'pagamento_expirado' });
             return;
           }
@@ -264,6 +266,7 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
         ocupado = true;
       });
       if (ocupado) throw new Error('HORARIO_OCUPADO');
+      // Replace stale slot records left by cancelled or failed reservations.
       tx.set(slotRef, { reserva_id: reservaId, expira_em: expiraEm });
       tx.set(agendamentoRef, {
         cliente_nome: String(nome).trim(), cliente_whatsapp: String(whatsapp).trim(),

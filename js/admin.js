@@ -767,14 +767,16 @@ async function cancelarAgendamento(id) {
             status: 'cancelado',
             updated_at: serverTimestamp()
         });
-        carregarAgendamentos();
+        await carregarAgendamentos();
+        alert('Agendamento cancelado. O horário foi liberado para novas reservas.');
     } catch (erro) {
-        alert('Erro ao cancelar. Tente novamente.');
+        console.error('Erro ao cancelar agendamento:', erro);
+        alert('Não foi possível cancelar o agendamento. Confira sua conexão com o Firestore e tente novamente.');
     }
 }
 
 async function remarcarAgendamento(id) {
-    const confirmar = window.confirm('Remarcar este agendamento? O horário permanecerá ocupado mas será marcado como remarcado.');
+    const confirmar = window.confirm('Marcar este agendamento como remarcado? O horário original será liberado para novas reservas. Depois, crie o agendamento no novo horário.');
     if (!confirmar) return;
 
     try {
@@ -783,7 +785,7 @@ async function remarcarAgendamento(id) {
             status: 'remarcado',
             updated_at: serverTimestamp()
         });
-        carregarAgendamentos();
+        await carregarAgendamentos();
     } catch (erro) {
         alert('Erro ao remarcar. Tente novamente.');
     }

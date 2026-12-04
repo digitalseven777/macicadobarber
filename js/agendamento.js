@@ -268,8 +268,36 @@ async function carregarHorarios() {
         return;
     }
     
-    horariosOcupados = [];
-    renderizarHorarios();
+    try {
+        const snapshot = await getDocs(query(
+            collection(db, 'agendamentos'),
+            where('data', '==', data)
+        ));
+        const estadosLiberados = new Set([
+            'cancelado',
+            'remarcado',
+            'pagamento_nao_aprovado',
+            'pagamento_expirado',
+            'pagamento_aprovado_sem_horario'
+        ]);
+        const agora = Date.now();
+        horariosOcupados = snapshot.docs.flatMap(item => {
+            const agendamento = item.data();
+            if (!agendamento.horario || estadosLiberados.has(agendamento.status)) return [];
+            if (agendamento.status === 'aguardando_pagamento') {
+                const expiraEm = agendamento.reserva_expira_em?.toDate?.()
+                    || new Date(agendamento.reserva_expira_em);
+                if (Number.isNaN(expiraEm.getTime()) || expiraEm.getTime() <= agora) return [];
+            }
+            return [agendamento.horario];
+        });
+        renderizarHorarios();
+    } catch (erro) {
+        console.error('Erro ao carregar horários ocupados:', erro);
+        horariosOcupados = [];
+        renderizarHorarios();
+        exibirMensagem('Não foi possível consultar os horários ocupados. Tente novamente.', 'erro');
+    }
 }
 
 /**
