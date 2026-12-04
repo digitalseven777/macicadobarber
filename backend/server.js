@@ -21,12 +21,12 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ADMIN_TOKEN_TTL_MINUTES = parseInt(process.env.ADMIN_TOKEN_TTL_MINUTES || '1440', 10);
 const adminTokens = new Map();
 
-const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || '';
-const mpMode = process.env.MERCADOPAGO_MODE || 'production';
+const pagbankToken = process.env.PAGBANK_TOKEN || '';
+const pagbankMode = process.env.PAGBANK_MODE || 'production';
+const pagbankWebhookPublicKey = process.env.PAGBANK_WEBHOOK_PUBLIC_KEY || '';
 const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
 const publicApiUrl = (process.env.PUBLIC_API_URL || '').replace(/\/$/, '');
 const apiBasePath = process.env.API_BASE_PATH || '';
-const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET || '';
 const allowedOrigins = new Set((process.env.FRONTEND_ORIGINS || frontendUrl).split(',').map(value => value.trim()).filter(Boolean));
 const firebaseServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 const firebaseAdminCredentialConfigured = Boolean(firebaseServiceAccount || process.env.GOOGLE_APPLICATION_CREDENTIALS);
@@ -62,7 +62,7 @@ app.use(cors({
 }));
 
 // Permite receber JSON no body das requisições
-app.use(express.json());
+app.use(express.json({ verify: (req, _res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -82,17 +82,19 @@ function exigirHttps(urlString, nome) {
 }
 
 function validarAssinaturaWebhook(req) {
-  if (!webhookSecret) return false;
-  const assinatura = req.headers['x-signature'] || '';
-  const requestId = req.headers['x-request-id'] || '';
-  const dataId = String(req.query['data.id'] || req.body?.data?.id || '').toLowerCase();
-  const ts = assinatura.match(/(?:^|,)\s*ts=([^,]+)/)?.[1];
-  const v1 = assinatura.match(/(?:^|,)\s*v1=([^,]+)/)?.[1];
-  if (!ts || !v1 || !requestId || !dataId || !/^[a-f0-9]{64}$/i.test(v1)) return false;
-  const manifest = `id:${dataId};request-id:${requestId};ts:${ts};`;
-  const esperado = crypto.createHmac('sha256', webhookSecret).update(manifest).digest();
-  const recebido = Buffer.from(v1, 'hex');
-  return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);
+  if (!pagbankWebhookPublicKey || !Buffer.isBuffer(req.rawBody)) return false;
+  const valores = req.headers['x-payload-signature'];
+  const assinaturas = (Array.isArray(valores) ? valores : String(valores || '').split(','))
+    .map(valor => valor.trim()).filter(Boolean);
+  if (!assinaturas.length) return false;
+  try {
+    const linhas = pagbankWebhookPublicKey.match(/.{1,64}/g) || [];
+    const chave = `-----BEGIN PUBLIC KEY-----\n${linhas.join('\n')}\n-----END PUBLIC KEY-----`;
+    return assinaturas.some(assinatura => {
+      try { return crypto.verify('sha256', req.rawBody, chave, Buffer.from(assinatura, 'base64')); }
+      catch (_) { return false; }
+    });
+  } catch (_) { return false; }
 }
 
 function limitarRequisicoes({ maximo, janelaMs }) {
@@ -205,15 +207,13 @@ app.post('/admin/login', (req, res) => {
   });
 });
 
-// Cria uma reserva pendente e a preferência de checkout. O preço vem do Firestore.
+// A reserva fica no Firestore; o PagBank é chamado apenas para criar a cobrança hospedada.
 app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 * 60 * 1000 }), async (req, res) => {
   let slotRef;
   let agendamentoRef;
   let reservaId;
   try {
     const configuracoesAusentes = [];
-    if (!mpAccessToken) configuracoesAusentes.push('MERCADOPAGO_ACCESS_TOKEN');
-    if (!webhookSecret) configuracoesAusentes.push('MERCADOPAGO_WEBHOOK_SECRET');
     if (!frontendUrl) configuracoesAusentes.push('FRONTEND_URL');
     if (!publicApiUrl) configuracoesAusentes.push('PUBLIC_API_URL');
     if (!firestore || !firebaseAdminCredentialConfigured) configuracoesAusentes.push('FIREBASE_SERVICE_ACCOUNT_JSON');
@@ -223,7 +223,6 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
         configuracoesAusentes
       });
     }
-    if (!['production', 'test'].includes(mpMode)) return res.status(503).json({ mensagem: 'Ambiente de pagamento inválido.' });
     exigirHttps(frontendUrl, 'FRONTEND_URL');
     exigirHttps(publicApiUrl, 'PUBLIC_API_URL');
     const { nome, whatsapp, servico, data, horario } = req.body || {};
@@ -275,34 +274,45 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
       });
     });
 
-    const preference = {
-      items: [{ id: `reserva-${reservaId}`, title: `Sinal de 50% - ${servico}`, quantity: 1, currency_id: 'BRL', unit_price: valorCentavos / 100 }],
-      external_reference: reservaId,
-      notification_url: `${publicApiUrl}${apiBasePath}/pagamentos/webhook`,
-      back_urls: {
-        success: `${frontendUrl}/agendar.html?pagamento=retorno&reserva=${encodeURIComponent(reservaId)}`,
-        pending: `${frontendUrl}/agendar.html?pagamento=retorno&reserva=${encodeURIComponent(reservaId)}`,
-        failure: `${frontendUrl}/agendar.html?pagamento=retorno&reserva=${encodeURIComponent(reservaId)}`
-      },
-      auto_return: 'approved'
-    };
-    const mpResponse = await fetch('https://api.mercadopago.com/checkout/preferences', {
-      method: 'POST', headers: { Authorization: `Bearer ${mpAccessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(preference)
-    });
-    const mpData = await mpResponse.json().catch(() => ({}));
-    const checkoutUrl = mpMode === 'test' ? mpData.sandbox_init_point : mpData.init_point;
-    if (!mpResponse.ok || !checkoutUrl) {
-      console.error('Mercado Pago recusou criação da preferência:', mpResponse.status, JSON.stringify(mpData).slice(0, 1000));
-      throw new Error('Falha ao criar checkout no Mercado Pago.');
+    if (!pagbankToken || !pagbankWebhookPublicKey || !['production', 'sandbox'].includes(pagbankMode)) {
+      const faltantes = [!pagbankToken && 'PAGBANK_TOKEN', !pagbankWebhookPublicKey && 'PAGBANK_WEBHOOK_PUBLIC_KEY', !['production', 'sandbox'].includes(pagbankMode) && 'PAGBANK_MODE válido (production ou sandbox)'].filter(Boolean);
+      await agendamentoRef.update({ pagamento_status: 'cobranca_indisponivel' });
+      return res.json({ reservaId, cobrancaIndisponivel: true, mensagem: `Reserva registrada. Configure no ambiente Vercel: ${faltantes.join(', ')}.` });
     }
-    const dominioCheckoutEsperado = mpMode === 'test'
-      ? /^https:\/\/sandbox\.mercadopago\.com(\.br)?\//i
-      : /^https:\/\/(www\.)?mercadopago\.com(\.br)?\//i;
-    if (!dominioCheckoutEsperado.test(checkoutUrl)) throw new Error('URL de checkout inesperada para o ambiente configurado.');
-    await agendamentoRef.update({ pagamento_preferencia_id: mpData.id });
+
+    const apiUrl = pagbankMode === 'sandbox' ? 'https://sandbox.api.pagseguro.com/checkouts' : 'https://api.pagseguro.com/checkouts';
+    const redirectUrl = `${frontendUrl}/agendar.html?pagamento=retorno&reserva=${encodeURIComponent(reservaId)}`;
+    const payload = {
+      reference_id: reservaId,
+      items: [{ reference_id: `sinal-${reservaId}`, name: `Sinal 50% - ${servico}`.slice(0, 100), quantity: 1, unit_amount: valorCentavos }],
+      customer_modifiable: true,
+      redirect_url: redirectUrl,
+      return_url: redirectUrl,
+      notification_urls: [`${publicApiUrl}${apiBasePath}/pagamentos/webhook`],
+      payment_notification_urls: [`${publicApiUrl}${apiBasePath}/pagamentos/webhook`]
+    };
+    const pagbankResponse = await fetch(apiUrl, {
+      method: 'POST', headers: { Authorization: `Bearer ${pagbankToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const pagbankData = await pagbankResponse.json().catch(() => ({}));
+    const checkoutUrl = pagbankData.links?.find(link => link.rel === 'PAY')?.href;
+    if (!pagbankResponse.ok || !checkoutUrl) {
+      console.error('PagBank recusou criação do checkout:', pagbankResponse.status, JSON.stringify(pagbankData).slice(0, 1000));
+      throw new Error('Falha ao criar checkout no PagBank.');
+    }
+    const checkoutHost = new URL(checkoutUrl).hostname;
+    if (!(checkoutHost === 'pagamento.pagbank.com.br' || checkoutHost.endsWith('.pagbank.com.br') || checkoutHost.endsWith('.pagseguro.uol.com.br'))) throw new Error('URL de checkout inesperada do PagBank.');
+    await agendamentoRef.update({ pagamento_checkout_id: pagbankData.id, pagamento_provedor: 'pagbank' });
     return res.json({ checkoutUrl });
   } catch (erro) {
+    if (agendamentoRef && reservaId && firestore) {
+      try {
+        await agendamentoRef.update({ pagamento_status: 'cobranca_indisponivel' });
+        console.error('Reserva mantida sem checkout PagBank:', erro.message);
+        return res.json({ reservaId, cobrancaIndisponivel: true, mensagem: 'Reserva registrada, mas não foi possível abrir a cobrança PagBank. Entre em contato com a barbearia.' });
+      } catch (registroErro) { console.error('Não foi possível atualizar status da cobrança:', registroErro.message); }
+    }
     if (slotRef && reservaId && firestore) {
       try {
         await firestore.runTransaction(async tx => {
@@ -318,26 +328,24 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
   }
 });
 
-// Confirma somente após consultar o pagamento pela API do Mercado Pago.
+// Recebe eventos assinados pelo PagBank e confirma somente cobrança paga e do valor esperado.
 app.post('/pagamentos/webhook', async (req, res) => {
   try {
     if (!validarAssinaturaWebhook(req)) return res.sendStatus(401);
-    const paymentId = req.query['data.id'] || req.body?.data?.id;
-    if (!paymentId || !mpAccessToken || !firestore) return res.sendStatus(200);
-    const response = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
-      headers: { Authorization: `Bearer ${mpAccessToken}` }
-    });
-    if (!response.ok) return res.sendStatus(200);
-    const payment = await response.json();
-    if (Number(payment.collector_id) <= 0 || (payment.currency_id && payment.currency_id !== 'BRL')) return res.sendStatus(200);
-    const reservaId = payment.external_reference;
+    const event = req.body;
+    if (!event || !firestore) return res.sendStatus(200);
+    const charge = event.charges?.[0];
+    const reservaId = event.reference_id;
     if (!reservaId) return res.sendStatus(200);
     const snap = await firestore.collection('agendamentos').where('reserva_id', '==', reservaId).limit(1).get();
     if (snap.empty) return res.sendStatus(200);
     const ref = snap.docs[0].ref;
     const reserva = snap.docs[0].data();
     const expected = Math.round(Number(reserva.valor_entrada) * 100);
-    if (payment.status === 'approved' && Math.round(Number(payment.transaction_amount) * 100) === expected && payment.external_reference === reservaId) {
+    const status = String(charge?.status || event.status || '').toUpperCase();
+    const valorPago = Number(charge?.amount?.value);
+    const paymentId = charge?.id || event.id;
+    if (status === 'PAID' && valorPago === expected && charge?.amount?.currency === 'BRL') {
       const slotRef = firestore.collection('reservas_pagamento').doc(`${reserva.data}_${reserva.horario.replace(':', '-')}`);
       await firestore.runTransaction(async tx => {
         const atual = await tx.get(ref);
@@ -345,29 +353,29 @@ app.post('/pagamentos/webhook', async (req, res) => {
         if (!atual.exists) return;
         if (atual.data().status !== 'aguardando_pagamento' || atual.data().reserva_expira_em?.toDate?.() <= new Date()) {
           if (['pagamento_expirado', 'pagamento_nao_aprovado'].includes(atual.data().status)) {
-            tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
+            tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(paymentId) });
           }
           return;
         }
         if (slot.exists && slot.data().reserva_id !== reservaId && slot.data().permanente) {
-          tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
+          tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(paymentId) });
           return;
         }
-        tx.update(ref, { status: 'ativo', pagamento_status: 'aprovado', pagamento_id: String(payment.id), pagamento_aprovado_em: admin.firestore.FieldValue.serverTimestamp() });
+        tx.update(ref, { status: 'ativo', pagamento_status: 'aprovado', pagamento_id: String(paymentId), pagamento_aprovado_em: admin.firestore.FieldValue.serverTimestamp() });
         tx.set(slotRef, { reserva_id: reservaId, permanente: true });
       });
-    } else if (['rejected', 'cancelled'].includes(payment.status)) {
+    } else if (['DECLINED', 'CANCELED'].includes(status)) {
       const slotRef = firestore.collection('reservas_pagamento').doc(`${reserva.data}_${reserva.horario.replace(':', '-')}`);
       await firestore.runTransaction(async tx => {
         const atual = await tx.get(ref);
         const slot = await tx.get(slotRef);
-        if (atual.exists && atual.data().status === 'aguardando_pagamento') tx.update(ref, { status: 'pagamento_nao_aprovado', pagamento_status: payment.status, pagamento_id: String(payment.id) });
+        if (atual.exists && atual.data().status === 'aguardando_pagamento') tx.update(ref, { status: 'pagamento_nao_aprovado', pagamento_status: status.toLowerCase(), pagamento_id: String(paymentId) });
         if (slot.exists && slot.data().reserva_id === reservaId) tx.delete(slotRef);
       });
     }
     return res.sendStatus(200);
   } catch (erro) {
-    console.error('Erro no webhook Mercado Pago:', erro);
+    console.error('Erro no webhook PagBank:', erro);
     return res.sendStatus(200);
   }
 });

@@ -53,7 +53,7 @@ async function tratarRetornoPagamento() {
         return;
     }
     statusPagamento.hidden = false;
-    statusPagamento.textContent = 'Estamos confirmando o pagamento com o Mercado Pago...';
+    statusPagamento.textContent = 'Estamos confirmando o pagamento com o PagBank...';
     try {
         for (let tentativa = 0; tentativa < 6; tentativa += 1) {
             const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/status?reservaId=${encodeURIComponent(reservaId)}`);
@@ -366,8 +366,17 @@ async function enviarAgendamento(e) {
             body: JSON.stringify(dados)
         });
         const checkout = await resposta.json().catch(() => ({}));
-        if (!resposta.ok || !checkout.checkoutUrl) {
+        if (!resposta.ok) {
             throw new Error(checkout.mensagem || 'Não foi possível iniciar o pagamento.');
+        }
+
+        if (checkout.cobrancaIndisponivel || !checkout.checkoutUrl) {
+            document.getElementById('statusPagamento').hidden = false;
+            document.getElementById('statusPagamento').textContent = checkout.mensagem || 'Seu horário foi registrado, mas não foi possível abrir a cobrança agora. Entre em contato com a barbearia para combinar o pagamento.';
+            document.getElementById('formAgendamento').reset();
+            horarioSelecionado = null;
+            document.getElementById('horario').value = '';
+            return;
         }
 
         window.location.assign(checkout.checkoutUrl);
