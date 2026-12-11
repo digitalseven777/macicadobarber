@@ -247,10 +247,18 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
     reservaId = crypto.randomUUID();
     const expiraEm = new Date(Date.now() + 20 * 60 * 1000);
     await firestore.runTransaction(async tx => {
-      // Keep the deterministic slot document in the transaction as a lock. Its
-      // existence alone is not authoritative: cancelled appointments can leave
-      // permanent slot documents behind, so occupancy is derived from bookings.
-      await tx.get(slotRef);
+      // A deterministic document per date/time is the concurrency lock. Every
+      // competing reservation reads and writes this same document, so Firestore
+      // retries one transaction after the other commits.
+      const slot = await tx.get(slotRef);
+      const slotData = slot.data() || {};
+      if (slot.exists) {
+        if (slotData.permanente) throw new Error('HORARIO_OCUPADO');
+        const expiraEmSlot = slotData.expira_em?.toDate?.() || new Date(slotData.expira_em);
+        if (!(expiraEmSlot instanceof Date) || Number.isNaN(expiraEmSlot.getTime()) || expiraEmSlot > new Date()) {
+          throw new Error('HORARIO_OCUPADO');
+        }
+      }
       const existentes = await tx.get(firestore.collection('agendamentos').where('data', '==', data).where('horario', '==', horario));
       let ocupado = false;
       existentes.docs.forEach(item => {
@@ -266,7 +274,7 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
         ocupado = true;
       });
       if (ocupado) throw new Error('HORARIO_OCUPADO');
-      // Replace stale slot records left by cancelled or failed reservations.
+      // Replace stale slot records left by cancelled or expired reservations.
       tx.set(slotRef, { reserva_id: reservaId, expira_em: expiraEm });
       tx.set(agendamentoRef, {
         cliente_nome: String(nome).trim(), cliente_whatsapp: String(whatsapp).trim(),
