@@ -1,5 +1,5 @@
-﻿// server.js
-// Servidor principal da aplicação - API REST
+// server.js
+// Servidor principal da aplica��o - API REST
 
 require('dotenv').config();
 const express = require('express');
@@ -22,7 +22,6 @@ const ADMIN_TOKEN_TTL_MINUTES = parseInt(process.env.ADMIN_TOKEN_TTL_MINUTES || 
 const adminTokens = new Map();
 
 const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || '';
-const mpMode = process.env.MERCADOPAGO_MODE || 'production';
 const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
 const publicApiUrl = (process.env.PUBLIC_API_URL || '').replace(/\/$/, '');
 const apiBasePath = process.env.API_BASE_PATH || '';
@@ -36,20 +35,20 @@ if (firebaseServiceAccount) {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
     firestore = admin.firestore();
   } catch (erro) {
-    console.error('FIREBASE_SERVICE_ACCOUNT_JSON inválido:', erro.message);
+    console.error('FIREBASE_SERVICE_ACCOUNT_JSON inv�lido:', erro.message);
   }
 } else {
   try {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.applicationDefault() });
     firestore = admin.firestore();
   } catch (erro) {
-    console.warn('Firebase Admin não configurado via ambiente/identidade da plataforma.');
+    console.warn('Firebase Admin n�o configurado via ambiente/identidade da plataforma.');
   }
 }
 
 // ==================== MIDDLEWARES ====================
 
-// Permite requisições de qualquer origem (frontend)
+// Permite requisi��es de qualquer origem (frontend)
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
@@ -60,7 +59,7 @@ app.use(cors({
   maxAge: 600
 }));
 
-// Permite receber JSON no body das requisições
+// Permite receber JSON no body das requisi��es
 app.use(express.json());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -76,7 +75,7 @@ function exigirHttps(urlString, nome) {
     if (url.protocol !== 'https:') throw new Error();
     return url.origin;
   } catch (_) {
-    throw new Error(`${nome} precisa ser uma URL HTTPS válida.`);
+    throw new Error(`${nome} precisa ser uma URL HTTPS v�lida.`);
   }
 }
 
@@ -113,7 +112,7 @@ setInterval(() => {
   for (const [chave, valor] of limiteRequisicoes) if (agora - valor.inicio > 15 * 60 * 1000) limiteRequisicoes.delete(chave);
 }, 5 * 60 * 1000).unref();
 
-// Log de todas as requisições recebidas
+// Log de todas as requisi��es recebidas
 app.use((req, res, next) => {
   console.log(`${req.method} ${req.url} - ${new Date().toLocaleString('pt-BR')}`);
   next();
@@ -153,8 +152,8 @@ function requireAdminAuth(req, res, next) {
 
   if (!tokenAdminValido(token)) {
     return res.status(401).json({
-      erro: 'Não autorizado',
-      mensagem: 'Token inválido ou expirado.'
+      erro: 'N�o autorizado',
+      mensagem: 'Token inv�lido ou expirado.'
     });
   }
 
@@ -165,7 +164,7 @@ function requireAdminAuth(req, res, next) {
 
 /**
  * GET /
- * Rota de teste para verificar se a API está rodando
+ * Rota de teste para verificar se a API est� rodando
  */
 app.get('/', (req, res) => {
   res.json({
@@ -184,15 +183,15 @@ app.post('/admin/login', (req, res) => {
 
   if (!ADMIN_PASSWORD) {
     return res.status(500).json({
-      erro: 'Senha admin não configurada',
+      erro: 'Senha admin n�o configurada',
       mensagem: 'Defina ADMIN_PASSWORD no ambiente do servidor.'
     });
   }
 
   if (!password || password !== ADMIN_PASSWORD) {
     return res.status(401).json({
-      erro: 'Senha inválida',
-      mensagem: 'A senha informada está incorreta.'
+      erro: 'Senha inv�lida',
+      mensagem: 'A senha informada est� incorreta.'
     });
   }
 
@@ -204,16 +203,15 @@ app.post('/admin/login', (req, res) => {
   });
 });
 
-// Cria uma reserva pendente e a preferência de checkout. O preço vem do Firestore.
+// Cria uma reserva pendente e a prefer�ncia de checkout. O pre�o vem do Firestore.
 app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 * 60 * 1000 }), async (req, res) => {
   let slotRef;
   let agendamentoRef;
   let reservaId;
   try {
     if (!mpAccessToken || !frontendUrl || !publicApiUrl || !webhookSecret || !firestore) {
-      return res.status(503).json({ mensagem: 'Pagamento ainda não configurado. Tente novamente mais tarde.' });
+      return res.status(503).json({ mensagem: 'Pagamento ainda n�o configurado. Tente novamente mais tarde.' });
     }
-    if (!['production', 'test'].includes(mpMode)) return res.status(503).json({ mensagem: 'Ambiente de pagamento inválido.' });
     exigirHttps(frontendUrl, 'FRONTEND_URL');
     exigirHttps(publicApiUrl, 'PUBLIC_API_URL');
     const { nome, whatsapp, servico, data, horario } = req.body || {};
@@ -221,16 +219,16 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
       return res.status(400).json({ mensagem: 'Confira os dados do agendamento.' });
     }
     const dataSolicitada = new Date(`${data}T00:00:00.000Z`);
-    if (Number.isNaN(dataSolicitada.getTime()) || dataSolicitada.toISOString().slice(0, 10) !== data) return res.status(400).json({ mensagem: 'Data inválida.' });
+    if (Number.isNaN(dataSolicitada.getTime()) || dataSolicitada.toISOString().slice(0, 10) !== data) return res.status(400).json({ mensagem: 'Data inv�lida.' });
     const [hora, minuto] = horario.split(':').map(Number);
-    if (hora > 23 || minuto > 59) return res.status(400).json({ mensagem: 'Horário inválido.' });
+    if (hora > 23 || minuto > 59) return res.status(400).json({ mensagem: 'Hor�rio inv�lido.' });
 
     const servicosSnap = await firestore.doc('config/barbearia').get();
     const itemServico = (servicosSnap.data()?.servicos || []).find(item => item.nome === servico);
     const preco = Number(itemServico?.preco);
     const valorCentavos = Math.round(preco * 50);
     if (!itemServico || !Number.isFinite(preco) || valorCentavos < 100) {
-      return res.status(400).json({ mensagem: 'Serviço inválido ou valor não configurado.' });
+      return res.status(400).json({ mensagem: 'Servi�o inv�lido ou valor n�o configurado.' });
     }
 
     slotRef = firestore.collection('reservas_pagamento').doc(`${data}_${horario.replace(':', '-')}`);
@@ -264,6 +262,7 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
         }
         ocupado = true;
       });
+
       if (ocupado) throw new Error('HORARIO_OCUPADO');
       // Replace stale slot records left by cancelled or expired reservations.
       tx.set(slotRef, { reserva_id: reservaId, expira_em: expiraEm });
@@ -292,17 +291,13 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
       body: JSON.stringify(preference)
     });
     const mpData = await mpResponse.json().catch(() => ({}));
-    const checkoutUrl = mpMode === 'test' ? mpData.sandbox_init_point : mpData.init_point;
-    if (!mpResponse.ok || !checkoutUrl) {
-      console.error('Mercado Pago recusou criação da preferência:', mpResponse.status, JSON.stringify(mpData).slice(0, 1000));
+    if (!mpResponse.ok || !mpData.init_point) {
+      console.error('Mercado Pago recusou cria��o da prefer�ncia:', mpResponse.status, JSON.stringify(mpData).slice(0, 1000));
       throw new Error('Falha ao criar checkout no Mercado Pago.');
     }
-    const dominioCheckoutEsperado = mpMode === 'test'
-      ? /^https:\/\/sandbox\.mercadopago\.com(\.br)?\//i
-      : /^https:\/\/(www\.)?mercadopago\.com(\.br)?\//i;
-    if (!dominioCheckoutEsperado.test(checkoutUrl)) throw new Error('URL de checkout inesperada para o ambiente configurado.');
+    if (!/^https:\/\/(www\.)?mercadopago\.com(\.br)?\//i.test(mpData.init_point)) throw new Error('URL de checkout inesperada.');
     await agendamentoRef.update({ pagamento_preferencia_id: mpData.id });
-    return res.json({ checkoutUrl });
+    return res.json({ checkoutUrl: mpData.init_point });
   } catch (erro) {
     if (slotRef && reservaId && firestore) {
       try {
@@ -313,13 +308,13 @@ app.post('/pagamentos/checkout', limitarRequisicoes({ maximo: 10, janelaMs: 10 *
         });
       } catch (limpezaErro) { console.error('Falha ao remover reserva incompleta:', limpezaErro.message); }
     }
-    if (erro.message === 'HORARIO_OCUPADO') return res.status(409).json({ mensagem: 'Este horário já está reservado. Escolha outro.' });
+    if (erro.message === 'HORARIO_OCUPADO') return res.status(409).json({ mensagem: 'Este hor�rio j� est� reservado. Escolha outro.' });
     console.error('Erro ao criar checkout:', erro);
-    return res.status(500).json({ mensagem: 'Não foi possível iniciar o pagamento.' });
+    return res.status(500).json({ mensagem: 'N�o foi poss�vel iniciar o pagamento.' });
   }
 });
 
-// Confirma somente após consultar o pagamento pela API do Mercado Pago.
+// Confirma somente ap�s consultar o pagamento pela API do Mercado Pago.
 app.post('/pagamentos/webhook', async (req, res) => {
   try {
     if (!validarAssinaturaWebhook(req)) return res.sendStatus(401);
@@ -343,13 +338,7 @@ app.post('/pagamentos/webhook', async (req, res) => {
       await firestore.runTransaction(async tx => {
         const atual = await tx.get(ref);
         const slot = await tx.get(slotRef);
-        if (!atual.exists) return;
-        if (atual.data().status !== 'aguardando_pagamento' || atual.data().reserva_expira_em?.toDate?.() <= new Date()) {
-          if (['pagamento_expirado', 'pagamento_nao_aprovado'].includes(atual.data().status)) {
-            tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
-          }
-          return;
-        }
+        if (!atual.exists || atual.data().status !== 'aguardando_pagamento' || atual.data().reserva_expira_em?.toDate?.() <= new Date()) return;
         if (slot.exists && slot.data().reserva_id !== reservaId && slot.data().permanente) {
           tx.update(ref, { status: 'pagamento_aprovado_sem_horario', pagamento_status: 'aprovado', pagamento_id: String(payment.id) });
           return;
@@ -419,27 +408,27 @@ app.post('/agendamentos', async (req, res) => {
   try {
     const { nome, whatsapp, servico, data, horario } = req.body;
 
-    // Validação: verifica se todos os campos foram enviados
+    // Valida��o: verifica se todos os campos foram enviados
     if (!nome || !whatsapp || !servico || !data || !horario) {
       return res.status(400).json({
-        erro: 'Todos os campos são obrigatórios',
+        erro: 'Todos os campos s�o obrigat�rios',
         camposObrigatorios: ['nome', 'whatsapp', 'servico', 'data', 'horario']
       });
     }
 
-    // Verifica se o horário já está ocupado naquela data
+    // Verifica se o hor�rio j� est� ocupado naquela data
     const horariosOcupados = await buscarHorariosOcupados(data);
     if (horariosOcupados.includes(horario)) {
       return res.status(409).json({
-        erro: 'Horário indisponível',
-        mensagem: 'Este horário já está ocupado. Por favor, escolha outro.'
+        erro: 'Hor�rio indispon�vel',
+        mensagem: 'Este hor�rio j� est� ocupado. Por favor, escolha outro.'
       });
     }
 
     // Cria o agendamento no banco de dados
     const novoAgendamento = await criarAgendamento(req.body);
 
-    console.log('✅ Novo agendamento criado:', novoAgendamento);
+    console.log('? Novo agendamento criado:', novoAgendamento);
 
     // Retorna sucesso com status 201 (Created)
     res.status(201).json({
@@ -448,10 +437,10 @@ app.post('/agendamentos', async (req, res) => {
     });
 
   } catch (erro) {
-    console.error('❌ Erro ao criar agendamento:', erro);
+    console.error('? Erro ao criar agendamento:', erro);
     res.status(500).json({
       erro: 'Erro interno do servidor',
-      mensagem: 'Não foi possível criar o agendamento. Tente novamente.'
+      mensagem: 'N�o foi poss�vel criar o agendamento. Tente novamente.'
     });
   }
 });
@@ -470,18 +459,18 @@ app.get('/agendamentos', requireAdminAuth, async (req, res) => {
     });
 
   } catch (erro) {
-    console.error('❌ Erro ao listar agendamentos:', erro);
+    console.error('? Erro ao listar agendamentos:', erro);
     res.status(500).json({
       erro: 'Erro interno do servidor',
-      mensagem: 'Não foi possível listar os agendamentos.'
+      mensagem: 'N�o foi poss�vel listar os agendamentos.'
     });
   }
 });
 
 /**
  * GET /agendamentos/horarios-ocupados/:data
- * Retorna os horários ocupados em uma data específica
- * Parâmetro: data no formato YYYY-MM-DD
+ * Retorna os hor�rios ocupados em uma data espec�fica
+ * Par�metro: data no formato YYYY-MM-DD
  */
 app.get('/agendamentos/horarios-ocupados/:data', async (req, res) => {
   try {
@@ -494,21 +483,21 @@ app.get('/agendamentos/horarios-ocupados/:data', async (req, res) => {
     });
 
   } catch (erro) {
-    console.error('❌ Erro ao buscar horários ocupados:', erro);
+    console.error('? Erro ao buscar hor�rios ocupados:', erro);
     res.status(500).json({
       erro: 'Erro interno do servidor',
-      mensagem: 'Não foi possível buscar os horários ocupados.'
+      mensagem: 'N�o foi poss�vel buscar os hor�rios ocupados.'
     });
   }
 });
 
 // ==================== TRATAMENTO DE ERROS ====================
 
-// Rota 404 - Rota não encontrada
+// Rota 404 - Rota n�o encontrada
 app.use((req, res) => {
   res.status(404).json({
-    erro: 'Rota não encontrada',
-    mensagem: `A rota ${req.url} não existe nesta API.`
+    erro: 'Rota n�o encontrada',
+    mensagem: `A rota ${req.url} n�o existe nesta API.`
   });
 });
 
@@ -516,19 +505,19 @@ app.use((req, res) => {
 
 if (require.main === module) app.listen(PORT, () => {
   console.log(`
-╔═════════════════════════════════════════════════════╗
-║                                                     ║
-║  🚀 Servidor rodando com sucesso!                   ║
-║                                                     ║
-║  📍 URL: http://localhost:${PORT}                     ║
-║  📅 Data: ${new Date().toLocaleDateString('pt-BR')}                          ║
-║  🕐 Hora: ${new Date().toLocaleTimeString('pt-BR')}                         ║
-║                                                     ║
-╚═════════════════════════════════════════════════════╝
++-----------------------------------------------------+
+�                                                     �
+�  ?? Servidor rodando com sucesso!                   �
+�                                                     �
+�  ?? URL: http://localhost:${PORT}                     �
+�  ?? Data: ${new Date().toLocaleDateString('pt-BR')}                          �
+�  ?? Hora: ${new Date().toLocaleTimeString('pt-BR')}                         �
+�                                                     �
++-----------------------------------------------------+
   `);
 
   if (!ADMIN_PASSWORD) {
-    console.warn('⚠️  ADMIN_PASSWORD não configurada. Defina no ambiente para proteger o admin.');
+    console.warn('??  ADMIN_PASSWORD n�o configurada. Defina no ambiente para proteger o admin.');
   }
 });
 
