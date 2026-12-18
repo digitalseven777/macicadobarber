@@ -1,18 +1,18 @@
-Ôªø// agendamento.js
-// L√≥gica completa do formul√°rio de agendamento
+// agendamento.js
+// LÛgica completa do formul·rio de agendamento
 
 import { db } from './firebase.js';
 import {
     collection,
+    addDoc,
     getDocs,
     query,
     where,
     doc,
     getDoc,
-    setDoc
+    setDoc,
+    serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-
-const API_PAGAMENTOS_URL = window.BARBERAGENDA_API_URL || `${window.location.origin}/api`;
 
 const DEFAULT_CONFIG = {
     horario_inicio: '09:00',
@@ -23,8 +23,8 @@ const DEFAULT_CONFIG = {
         { nome: 'Corte Tradicional', preco: 60 },
         { nome: 'Barba Completa', preco: 45 },
         { nome: 'Corte + Barba', preco: 95 },
-        { nome: 'Degrad√™ Premium', preco: 75 },
-        { nome: 'Pigmenta√ß√£o de Barba', preco: 55 },
+        { nome: 'DegradÍ Premium', preco: 75 },
+        { nome: 'PigmentaÁ„o de Barba', preco: 55 },
         { nome: 'Tratamento Capilar', preco: 50 }
     ]
 };
@@ -33,57 +33,19 @@ let horarioSelecionado = null;
 let horariosOcupados = [];
 let configAtual = null;
 
-// ==================== INICIALIZA√á√ÉO ====================
+// ==================== INICIALIZA«√O ====================
 
 document.addEventListener('DOMContentLoaded', () => {
     configurarData();
     aplicarMascaraWhatsApp();
     configurarEventos();
     carregarConfiguracao();
-    tratarRetornoPagamento();
 });
 
-async function tratarRetornoPagamento() {
-    const parametros = new URLSearchParams(window.location.search);
-    if (parametros.get('pagamento') !== 'retorno') return;
-    const reservaId = parametros.get('reserva');
-    const statusPagamento = document.getElementById('statusPagamento');
-    if (!reservaId) {
-        exibirMensagem('Retorno do checkout recebido. Consulte o agendamento pelo WhatsApp para confirmar o status.', 'sucesso');
-        return;
-    }
-    statusPagamento.hidden = false;
-    statusPagamento.textContent = 'Estamos confirmando o pagamento com o Mercado Pago...';
-    try {
-        for (let tentativa = 0; tentativa < 6; tentativa += 1) {
-            const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/status/${encodeURIComponent(reservaId)}`);
-            const dados = await resposta.json();
-            if (dados.status === 'ativo') {
-                statusPagamento.textContent = 'Pagamento aprovado. Agendamento confirmado!';
-                break;
-            }
-            if (['pagamento_nao_aprovado', 'pagamento_expirado', 'pagamento_aprovado_sem_horario'].includes(dados.status)) {
-                statusPagamento.textContent = dados.status === 'pagamento_aprovado_sem_horario'
-                    ? 'O pagamento foi aprovado, mas o hor√°rio ficou indispon√≠vel. Entre em contato com a barbearia para resolver.'
-                    : 'O pagamento n√£o foi confirmado. Consulte outro hor√°rio e tente novamente.';
-                break;
-            }
-            statusPagamento.textContent = 'Pagamento ainda pendente. Aguarde a confirma√ß√£o ou consulte novamente em instantes.';
-            await new Promise(resolve => setTimeout(resolve, 2500));
-        }
-    } catch (_) {
-        statusPagamento.textContent = 'N√£o foi poss√≠vel consultar agora. Confirme o status com a barbearia antes de pagar novamente.';
-    }
-    parametros.delete('pagamento');
-    parametros.delete('reserva');
-    const novaUrl = `${window.location.pathname}${parametros.toString() ? `?${parametros}` : ''}${window.location.hash}`;
-    window.history.replaceState({}, '', novaUrl);
-}
-
-// ==================== CONFIGURA√á√ÉO DA DATA ====================
+// ==================== CONFIGURA«√O DA DATA ====================
 
 /**
- * Define a data m√≠nima como hoje e m√°xima como 30 dias √† frente
+ * Define a data mÌnima como hoje e m·xima como 30 dias ‡ frente
  */
 function configurarData() {
     const inputData = document.getElementById('data');
@@ -106,7 +68,7 @@ function formatarDataParaInput(data) {
     return `${ano}-${mes}-${dia}`;
 }
 
-// ==================== CONFIGURA√á√ÉO DIN√ÇMICA ====================
+// ==================== CONFIGURA«√O DIN¬MICA ====================
 
 async function carregarConfiguracao() {
     try {
@@ -119,7 +81,7 @@ async function carregarConfiguracao() {
             configAtual = { ...DEFAULT_CONFIG, ...snapshot.data() };
         }
     } catch (erro) {
-        console.error('Erro ao carregar configura√ß√£o:', erro);
+        console.error('Erro ao carregar configuraÁ„o:', erro);
         configAtual = { ...DEFAULT_CONFIG };
     }
 
@@ -130,7 +92,7 @@ function renderizarServicos() {
     const select = document.getElementById('servico');
     if (!select) return;
 
-    select.innerHTML = '<option value="">Selecione um servi√ßo</option>';
+    select.innerHTML = '<option value="">Selecione um serviÁo</option>';
     const servicos = (configAtual && configAtual.servicos) ? configAtual.servicos : DEFAULT_CONFIG.servicos;
 
     servicos.forEach(servico => {
@@ -147,16 +109,16 @@ function formatarPreco(valor) {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numero);
 }
 
-// ==================== M√ÅSCARA DE WHATSAPP ====================
+// ==================== M¡SCARA DE WHATSAPP ====================
 
 /**
- * Aplica m√°scara no campo WhatsApp: (XX) XXXXX-XXXX
+ * Aplica m·scara no campo WhatsApp: (XX) XXXXX-XXXX
  */
 function aplicarMascaraWhatsApp() {
     const inputWhatsApp = document.getElementById('whatsapp');
     
     inputWhatsApp.addEventListener('input', (e) => {
-        let valor = e.target.value.replace(/\D/g, ''); // Remove n√£o-num√©ricos
+        let valor = e.target.value.replace(/\D/g, ''); // Remove n„o-numÈricos
         
         if (valor.length > 0) {
             valor = valor.replace(/^(\d{2})(\d)/g, '($1) $2');
@@ -176,10 +138,10 @@ function configurarEventos() {
     const inputData = document.getElementById('data');
     const form = document.getElementById('formAgendamento');
     
-    // Quando a data mudar, carrega os hor√°rios
+    // Quando a data mudar, carrega os hor·rios
     inputData.addEventListener('change', carregarHorarios);
     
-    // Quando o formul√°rio for submetido
+    // Quando o formul·rio for submetido
     form.addEventListener('submit', enviarAgendamento);
 
     const formConsulta = document.getElementById('formConsultaAgendamento');
@@ -195,7 +157,7 @@ async function consultarAgendamentos(evento) {
     const resultado = document.getElementById('resultadoConsulta');
     const telefone = normalizarTelefone(document.getElementById('telefoneConsulta').value);
     if (telefone.length < 10) {
-        resultado.textContent = 'Informe um n√∫mero de WhatsApp v√°lido com DDD.';
+        resultado.textContent = 'Informe um n˙mero de WhatsApp v·lido com DDD.';
         resultado.className = 'consulta-resultados mensagem erro';
         return;
     }
@@ -203,7 +165,7 @@ async function consultarAgendamentos(evento) {
     resultado.textContent = 'Consultando...';
     resultado.className = 'consulta-resultados';
     try {
-        // Busca os pr√≥ximos 30 dias, janela permitida no formul√°rio; compara telefone sem m√°scara
+        // Busca os prÛximos 30 dias, janela permitida no formul·rio; compara telefone sem m·scara
         // para localizar tanto registros novos quanto dados antigos em formatos diferentes.
         const inicio = formatarDataParaInput(new Date());
         const limite = new Date();
@@ -221,7 +183,7 @@ async function consultarAgendamentos(evento) {
 
         resultado.innerHTML = '';
         if (!agendamentos.length) {
-            resultado.textContent = 'N√£o encontramos agendamentos futuros com esse WhatsApp.';
+            resultado.textContent = 'N„o encontramos agendamentos futuros com esse WhatsApp.';
             resultado.className = 'consulta-resultados mensagem';
             return;
         }
@@ -230,24 +192,24 @@ async function consultarAgendamentos(evento) {
             const card = document.createElement('article');
             card.className = 'consulta-item';
             const data = document.createElement('strong');
-            data.textContent = `${formatarDataBR(item.data)} √†s ${item.horario || ''}`;
+            data.textContent = `${formatarDataBR(item.data)} ‡s ${item.horario || ''}`;
             const servico = document.createElement('span');
-            servico.textContent = item.servico || 'Servi√ßo';
+            servico.textContent = item.servico || 'ServiÁo';
             card.append(data, servico);
             resultado.appendChild(card);
         });
         resultado.className = 'consulta-resultados';
     } catch (erro) {
         console.error('Erro ao consultar agendamentos:', erro);
-        resultado.textContent = 'N√£o foi poss√≠vel consultar agora. Tente novamente mais tarde.';
+        resultado.textContent = 'N„o foi possÌvel consultar agora. Tente novamente mais tarde.';
         resultado.className = 'consulta-resultados mensagem erro';
     }
 }
 
-// ==================== HOR√ÅRIOS ====================
+// ==================== HOR¡RIOS ====================
 
 /**
- * Carrega os hor√°rios dispon√≠veis para a data selecionada
+ * Carrega os hor·rios disponÌveis para a data selecionada
  */
 async function carregarHorarios() {
     const data = document.getElementById('data').value;
@@ -264,7 +226,7 @@ async function carregarHorarios() {
     if (!dataAberta(data)) {
         horariosOcupados = [];
         renderizarHorarios();
-        exibirMensagem('Este dia est√° fora do hor√°rio de funcionamento.', 'erro');
+        exibirMensagem('Este dia est· fora do hor·rio de funcionamento.', 'erro');
         return;
     }
     
@@ -293,15 +255,16 @@ async function carregarHorarios() {
         });
         renderizarHorarios();
     } catch (erro) {
-        console.error('Erro ao carregar hor√°rios ocupados:', erro);
+        console.error('Erro ao carregar hor·rios ocupados:', erro);
         horariosOcupados = [];
         renderizarHorarios();
-        exibirMensagem('N√£o foi poss√≠vel consultar os hor√°rios ocupados. Tente novamente.', 'erro');
+        exibirMensagem('N„o foi possÌvel consultar os hor·rios ocupados. Tente novamente.', 'erro');
+
     }
 }
 
 /**
- * Renderiza os bot√µes de hor√°rio na tela
+ * Renderiza os botıes de hor·rio na tela
  */
 function renderizarHorarios() {
     const grid = document.getElementById('horariosGrid');
@@ -319,7 +282,7 @@ function renderizarHorarios() {
         btn.className = 'horario-btn';
         btn.textContent = horario;
         
-        // Verifica se o hor√°rio est√° ocupado
+        // Verifica se o hor·rio est· ocupado
         if (horariosOcupados.includes(horario)) {
             btn.classList.add('ocupado');
             btn.disabled = true;
@@ -332,15 +295,15 @@ function renderizarHorarios() {
 }
 
 /**
- * Seleciona um hor√°rio
+ * Seleciona um hor·rio
  */
 function selecionarHorario(horario, botao) {
-    // Remove sele√ß√£o anterior
+    // Remove seleÁ„o anterior
     document.querySelectorAll('.horario-btn').forEach(btn => {
         btn.classList.remove('selected');
     });
     
-    // Adiciona sele√ß√£o ao bot√£o clicado
+    // Adiciona seleÁ„o ao bot„o clicado
     botao.classList.add('selected');
     horarioSelecionado = horario;
     
@@ -348,21 +311,21 @@ function selecionarHorario(horario, botao) {
     document.getElementById('horario').value = horario;
 }
 
-// ==================== ENVIO DO FORMUL√ÅRIO ====================
+// ==================== ENVIO DO FORMUL¡RIO ====================
 
 /**
  * Envia o agendamento para a API
  */
 async function enviarAgendamento(e) {
-    e.preventDefault(); // Evita reload da p√°gina
+    e.preventDefault(); // Evita reload da p·gina
     
-    // Valida√ß√£o: verifica se hor√°rio foi selecionado
+    // ValidaÁ„o: verifica se hor·rio foi selecionado
     if (!horarioSelecionado) {
-        exibirMensagem('Por favor, selecione um hor√°rio', 'erro');
+        exibirMensagem('Por favor, selecione um hor·rio', 'erro');
         return;
     }
     
-    // Coleta os dados do formul√°rio
+    // Coleta os dados do formul·rio
     const selectServico = document.getElementById('servico');
     const servicoNome = selectServico.value;
     const servicoPreco = Number(selectServico.selectedOptions[0]?.dataset?.preco ?? 0);
@@ -375,42 +338,69 @@ async function enviarAgendamento(e) {
         data: document.getElementById('data').value,
         horario: horarioSelecionado
     };
-
-    if (!document.getElementById('aceitePagamento').checked) {
-        exibirMensagem('Confirme que leu e concorda com a condi√ß√£o de pagamento e n√£o comparecimento.', 'erro');
-        return;
-    }
     
-    // Desabilita bot√£o durante envio
+    // Desabilita bot„o durante envio
     const btnSubmit = document.getElementById('btnSubmit');
     const textoOriginal = btnSubmit.textContent;
     btnSubmit.disabled = true;
-    btnSubmit.innerHTML = '<span class="loading"></span> Preparando pagamento...';
+    btnSubmit.innerHTML = '<span class="loading"></span> Agendando...';
     
     try {
-        const resposta = await fetch(`${API_PAGAMENTOS_URL}/pagamentos/checkout`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(dados)
+        // Verifica se j· existe agendamento ATIVO ou FINALIZADO no mesmo hor·rio/data
+        const q = query(
+            collection(db, 'agendamentos'),
+            where('data', '==', dados.data),
+            where('horario', '==', dados.horario)
+        );
+        const existe = await getDocs(q);
+        
+        // Filtra apenas agendamentos ativos ou finalizados (ignora cancelados e remarcados)
+        const horarioOcupado = !existe.empty && existe.docs.some(doc => {
+            const status = doc.data().status;
+            return status === 'ativo' || status === 'finalizado';
         });
-        const checkout = await resposta.json().catch(() => ({}));
-        if (!resposta.ok || !checkout.checkoutUrl) {
-            throw new Error(checkout.mensagem || 'N√£o foi poss√≠vel iniciar o pagamento.');
+        
+        if (horarioOcupado) {
+            exibirMensagem('Este hor·rio j· est· ocupado. Por favor, escolha outro.', 'erro');
+            return;
         }
 
-        window.location.assign(checkout.checkoutUrl);
+        // Salva no Firestore
+        await addDoc(collection(db, 'agendamentos'), {
+            cliente_nome: dados.nome,
+            cliente_whatsapp: dados.whatsapp,
+            servico: dados.servico,
+            servico_preco: dados.servico_preco,
+            data: dados.data,
+            horario: dados.horario,
+            status: 'ativo',
+            created_at: serverTimestamp()
+        });
+
+        // Sucesso
+        exibirMensagem(
+            `? Agendamento confirmado! ${dados.nome}, aguardamos vocÍ no dia ${formatarDataBR(dados.data)} ‡s ${dados.horario}.`,
+            'sucesso'
+        );
+
+        // Limpa formul·rio apÛs 3 segundos
+        setTimeout(() => {
+            document.getElementById('formAgendamento').reset();
+            horarioSelecionado = null;
+            document.getElementById('horariosGrid').innerHTML = '';
+        }, 3000);
         
     } catch (erro) {
         console.error('Erro ao enviar agendamento:', erro);
-        exibirMensagem(erro.message || 'N√£o foi poss√≠vel iniciar o pagamento. Tente novamente.', 'erro');
+        exibirMensagem('Erro ao salvar no banco. Tente novamente.', 'erro');
     } finally {
-        // Reabilita bot√£o
+        // Reabilita bot„o
         btnSubmit.disabled = false;
         btnSubmit.textContent = textoOriginal;
     }
 }
 
-// ==================== UTILIT√ÅRIOS ====================
+// ==================== UTILIT¡RIOS ====================
 
 function dataAberta(data) {
     const dias = configAtual?.dias_funcionamento || DEFAULT_CONFIG.dias_funcionamento;
@@ -442,7 +432,7 @@ function gerarHorarios(inicio, fim, intervaloMinutos) {
 }
 
 /**
- * Exibe mensagem de feedback para o usu√°rio
+ * Exibe mensagem de feedback para o usu·rio
  */
 function exibirMensagem(texto, tipo) {
     const divMensagem = document.getElementById('mensagem');
@@ -453,7 +443,7 @@ function exibirMensagem(texto, tipo) {
     // Rola para a mensagem
     divMensagem.scrollIntoView({ behavior: 'smooth', block: 'start' });
     
-    // Mant√©m a confirma√ß√£o vis√≠vel para que o cliente consiga ler o resultado.
+    // MantÈm a confirmaÁ„o visÌvel para que o cliente consiga ler o resultado.
     setTimeout(() => {
         if (tipo !== 'sucesso') divMensagem.style.display = 'none';
     }, 7000);
